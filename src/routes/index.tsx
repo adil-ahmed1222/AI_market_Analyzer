@@ -10,6 +10,7 @@ import type { ResearchReport } from "@/lib/types";
 import { formatDate } from "@/lib/format";
 
 export const Route = createFileRoute("/")({
+  ssr: false,
   head: () => ({
     meta: [
       { title: "Dashboard — Oracle Analytics AI" },
