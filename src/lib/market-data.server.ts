@@ -146,7 +146,7 @@ export async function fetchDailySeries(symbol: string): Promise<PricePoint[]> {
   try {
     const data = await avFetch({ function: "TIME_SERIES_DAILY", symbol, outputsize: "compact" });
     const series = data?.["Time Series (Daily)"];
-    if (!series) return [];
+    if (!series) return fetchStooqSeries(symbol);
     return Object.entries(series)
       .map(([date, v]: [string, any]) => ({
         date,
@@ -155,6 +155,38 @@ export async function fetchDailySeries(symbol: string): Promise<PricePoint[]> {
       }))
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(-60);
+  } catch {
+    return fetchStooqSeries(symbol);
+  }
+}
+
+// Free, unlimited fallback (CSV). Used when Alpha Vantage is rate-limited.
+export async function fetchStooqSeries(symbol: string): Promise<PricePoint[]> {
+  try {
+    const url = `https://stooq.com/q/d/l/?s=${encodeURIComponent(symbol.toLowerCase())}.us&i=d`;
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const text = await res.text();
+    if (!text || text.startsWith("<") || text.toLowerCase().includes("no data")) return [];
+    const lines = text.trim().split(/\r?\n/);
+    if (lines.length < 2) return [];
+    const header = lines[0].toLowerCase().split(",");
+    const dateIdx = header.indexOf("date");
+    const closeIdx = header.indexOf("close");
+    const volIdx = header.indexOf("volume");
+    if (dateIdx < 0 || closeIdx < 0) return [];
+    const rows: PricePoint[] = [];
+    for (const line of lines.slice(1)) {
+      const cols = line.split(",");
+      const close = num(cols[closeIdx]);
+      if (close == null) continue;
+      rows.push({
+        date: cols[dateIdx],
+        close,
+        volume: volIdx >= 0 ? num(cols[volIdx]) ?? 0 : 0,
+      });
+    }
+    return rows.sort((a, b) => a.date.localeCompare(b.date)).slice(-60);
   } catch {
     return [];
   }
