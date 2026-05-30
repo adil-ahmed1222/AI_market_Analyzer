@@ -89,7 +89,7 @@ export const generateResearchReport = createServerFn({ method: "POST" })
       const latest = priceHistory[priceHistory.length - 1];
       const prev = priceHistory[priceHistory.length - 2];
       if (metrics.price == null) metrics.price = latest.close;
-      if (metrics.volume == null) metrics.volume = latest.volume;
+      if (metrics.volume == null) metrics.volume = latest.volume ?? null;
       if (metrics.change == null && prev) metrics.change = latest.close - prev.close;
       if (metrics.changePercent == null && prev && prev.close)
         metrics.changePercent = ((latest.close - prev.close) / prev.close) * 100;
