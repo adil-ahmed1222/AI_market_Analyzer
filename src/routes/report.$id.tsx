@@ -27,6 +27,7 @@ import { getReport, subscribe } from "@/lib/storage";
 import type { ResearchReport } from "@/lib/types";
 
 export const Route = createFileRoute("/report/$id")({
+  ssr: false,
   head: () => ({
     meta: [
       { title: "Research Report — Oracle Analytics AI" },
