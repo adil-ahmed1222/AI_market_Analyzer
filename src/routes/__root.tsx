@@ -77,14 +77,21 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Lovable App" },
-      { name: "description", content: "Lovable Generated Project" },
-      { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "Lovable Generated Project" },
+      { title: "Oracle Analytics AI — AI Market Research Platform" },
+      {
+        name: "description",
+        content:
+          "Institutional-grade AI market research on stocks, cryptocurrencies, and industries. Live market data, news sentiment, SWOT & competitor analysis, and exportable PDF, Excel and Word reports.",
+      },
+      { name: "author", content: "Oracle Analytics AI" },
+      { property: "og:title", content: "Oracle Analytics AI — AI Market Research Platform" },
+      {
+        property: "og:description",
+        content:
+          "Generate consulting-grade research reports on any company, stock, crypto, or industry in seconds.",
+      },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-      { name: "twitter:site", content: "@Lovable" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       {
