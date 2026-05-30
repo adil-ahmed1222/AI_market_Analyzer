@@ -49,7 +49,7 @@ export function PriceChart({ data }: { data: PricePoint[] }) {
         <CartesianGrid stroke="oklch(0.93 0.01 250)" strokeDasharray="3 3" />
         <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={32} />
         <YAxis tick={{ fontSize: 11 }} domain={["auto", "auto"]} />
-        <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => v.toFixed(2)} />
+        <Tooltip contentStyle={tooltipStyle} formatter={(v) => Number(v).toFixed(2)} />
         <Area type="monotone" dataKey="close" stroke={COLORS.primary} strokeWidth={2} fill="url(#priceFill)" />
       </AreaChart>
     </ResponsiveContainer>
@@ -121,7 +121,7 @@ export function RevenueChart({ report }: { report: ResearchReport }) {
         <CartesianGrid stroke="oklch(0.93 0.01 250)" strokeDasharray="3 3" />
         <XAxis dataKey="name" tick={{ fontSize: 11 }} />
         <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => abbreviate(v)} />
-        <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => abbreviate(v)} />
+        <Tooltip contentStyle={tooltipStyle} formatter={(v) => abbreviate(Number(v))} />
         <Bar dataKey="value" fill={COLORS.accent} radius={[6, 6, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
