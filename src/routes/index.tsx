@@ -1,13 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { ClientOnly, createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, Clock, Flame, LineChart, Sparkles, TrendingUp } from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
-import { TrendlineChart } from "@/components/charts/ReportCharts";
 import { listReports, subscribe } from "@/lib/storage";
 import type { ResearchReport } from "@/lib/types";
 import { formatDate } from "@/lib/format";
+
+const TrendlineChart = lazy(() => import("@/components/charts/ReportCharts").then((m) => ({ default: m.TrendlineChart })));
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -53,7 +53,7 @@ function spark(seed: number) {
   const out: { name: string; value: number }[] = [];
   let v = 50;
   for (let i = 0; i < 24; i++) {
-    v += (Math.sin(seed + i / 2) + (Math.random() - 0.5)) * 4;
+    v += (Math.sin(seed + i / 2) + Math.cos(seed * 1.7 + i) * 0.35) * 4;
     out.push({ name: String(i), value: Math.max(10, v) });
   }
   return out;
@@ -139,7 +139,9 @@ function Dashboard() {
                   </div>
                   <div className="flex w-28 items-center">
                     <div className="flex-1">
-                      <TrendlineChart data={spark(i + 1)} />
+                      <ChartFrame>
+                        <TrendlineChart data={spark(i + 1)} />
+                      </ChartFrame>
                     </div>
                   </div>
                   <span
@@ -241,8 +243,8 @@ function Card({
   children,
 }: {
   title: string;
-  icon: React.ReactNode;
-  children: React.ReactNode;
+  icon: ReactNode;
+  children: ReactNode;
 }) {
   return (
     <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
@@ -254,6 +256,16 @@ function Card({
       </div>
       {children}
     </div>
+  );
+}
+
+function ChartFrame({ children }: { children: ReactNode }) {
+  return (
+    <ClientOnly fallback={<div className="h-20 rounded bg-muted/40" />}>
+      <Suspense fallback={<div className="h-20 rounded bg-muted/40" />}>
+        {children}
+      </Suspense>
+    </ClientOnly>
   );
 }
 
