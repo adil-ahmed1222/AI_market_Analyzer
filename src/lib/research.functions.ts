@@ -9,6 +9,7 @@ import {
   fetchDailySeries,
   fetchNews,
   fetchStockQuote,
+  INDUSTRY_ETF_MAP,
 } from "./market-data.server";
 import { generateAiReport } from "./groq.server";
 import type { ApiStatus, MarketMetrics, ResearchReport } from "./types";
@@ -62,7 +63,39 @@ export const generateResearchReport = createServerFn({ method: "POST" })
       priceHistory = series;
       company.description = `${cls.display} (${cls.key}) is a leading digital asset traded across global cryptocurrency exchanges.`;
     } else {
-      company.description = `${cls.display} is a fast-evolving market theme attracting significant investor interest, capital flows, and competitive activity.`;
+      // Industry: pull real metrics from a representative thematic ETF.
+      const etf = INDUSTRY_ETF_MAP[cls.key] ?? { symbol: "SPY", name: "S&P 500 (proxy)" };
+      const [overview, quote, series] = await Promise.all([
+        fetchCompanyOverview(etf.symbol),
+        fetchStockQuote(etf.symbol),
+        fetchDailySeries(etf.symbol),
+      ]);
+      metrics = { ...metrics, ...overview.metrics, ...quote };
+      priceHistory = series;
+      company = {
+        name: cls.display,
+        symbol: etf.symbol,
+        description:
+          (overview.company.description ? overview.company.description + "\n\n" : "") +
+          `${cls.display} is a fast-evolving market theme. Metrics shown are derived from ${etf.name} (${etf.symbol}) as a representative benchmark for this industry.`,
+        sector: "Industry Theme",
+        industry: cls.display,
+      };
+      if (!series.length) warnings.push("Industry benchmark data unavailable (rate limit).");
+    }
+
+    // Fallback: derive missing price/volume/52w metrics from price history.
+    if (priceHistory.length) {
+      const latest = priceHistory[priceHistory.length - 1];
+      const prev = priceHistory[priceHistory.length - 2];
+      if (metrics.price == null) metrics.price = latest.close;
+      if (metrics.volume == null) metrics.volume = latest.volume ?? null;
+      if (metrics.change == null && prev) metrics.change = latest.close - prev.close;
+      if (metrics.changePercent == null && prev && prev.close)
+        metrics.changePercent = ((latest.close - prev.close) / prev.close) * 100;
+      const closes = priceHistory.map((p) => p.close).filter((c) => c > 0);
+      if (metrics.high52 == null && closes.length) metrics.high52 = Math.max(...closes);
+      if (metrics.low52 == null && closes.length) metrics.low52 = Math.min(...closes);
     }
 
     const news = await fetchNews(cls.display);

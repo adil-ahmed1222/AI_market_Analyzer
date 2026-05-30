@@ -59,6 +59,24 @@ const INDUSTRY_KEYWORDS = [
   "robotics",
 ];
 
+// Map industry themes to representative sector/thematic ETFs so we can pull
+// real market metrics for "industry" queries the same way we do for stocks.
+export const INDUSTRY_ETF_MAP: Record<string, { symbol: string; name: string }> = {
+  "artificial intelligence": { symbol: "BOTZ", name: "Global X Robotics & AI ETF" },
+  "ai": { symbol: "BOTZ", name: "Global X Robotics & AI ETF" },
+  "electric vehicles": { symbol: "DRIV", name: "Global X Autonomous & EV ETF" },
+  "ev": { symbol: "DRIV", name: "Global X Autonomous & EV ETF" },
+  "semiconductors": { symbol: "SOXX", name: "iShares Semiconductor ETF" },
+  "cloud computing": { symbol: "SKYY", name: "First Trust Cloud Computing ETF" },
+  "cyber security": { symbol: "HACK", name: "ETFMG Prime Cyber Security ETF" },
+  "cybersecurity": { symbol: "HACK", name: "ETFMG Prime Cyber Security ETF" },
+  "renewable energy": { symbol: "ICLN", name: "iShares Global Clean Energy ETF" },
+  "biotech": { symbol: "IBB", name: "iShares Biotechnology ETF" },
+  "fintech": { symbol: "FINX", name: "Global X FinTech ETF" },
+  "gaming": { symbol: "ESPO", name: "VanEck Video Gaming & eSports ETF" },
+  "robotics": { symbol: "BOTZ", name: "Global X Robotics & AI ETF" },
+};
+
 export function classifyQuery(rawQuery: string): { kind: AssetKind; key: string; display: string } {
   const q = rawQuery.trim();
   const lower = q.toLowerCase();
