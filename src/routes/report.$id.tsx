@@ -338,6 +338,23 @@ function ReportPage() {
   );
 }
 
+async function exportReport(format: "pdf" | "excel" | "word", report: ResearchReport) {
+  const exports = await import("@/lib/exports");
+  if (format === "pdf") return exports.exportPdf(report);
+  if (format === "excel") return exports.exportExcel(report);
+  return exports.exportWord(report);
+}
+
+function ChartFrame({ children, className }: { children: ReactNode; className: string }) {
+  return (
+    <ClientOnly fallback={<div className={`${className} rounded-lg bg-muted/40`} />}>
+      <Suspense fallback={<div className={`${className} rounded-lg bg-muted/40`} />}>
+        {children}
+      </Suspense>
+    </ClientOnly>
+  );
+}
+
 function Section({
   title,
   icon,
