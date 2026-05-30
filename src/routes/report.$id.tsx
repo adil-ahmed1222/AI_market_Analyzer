@@ -103,13 +103,13 @@ function ReportPage() {
           <ArrowLeft className="h-4 w-4" /> New research
         </Link>
         <div className="flex flex-wrap gap-2">
-          <ExportBtn icon={<FileText className="h-4 w-4" />} label="PDF" onClick={() => exportPdf(r)} />
+          <ExportBtn icon={<FileText className="h-4 w-4" />} label="PDF" onClick={() => void exportReport("pdf", r)} />
           <ExportBtn
             icon={<FileSpreadsheet className="h-4 w-4" />}
             label="Excel"
-            onClick={() => void exportExcel(r)}
+            onClick={() => void exportReport("excel", r)}
           />
-          <ExportBtn icon={<FileType2 className="h-4 w-4" />} label="Word" onClick={() => void exportWord(r)} />
+          <ExportBtn icon={<FileType2 className="h-4 w-4" />} label="Word" onClick={() => void exportReport("word", r)} />
         </div>
       </div>
 
@@ -174,17 +174,23 @@ function ReportPage() {
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <Section title="Price Performance">
-            <PriceChart data={r.priceHistory} />
+            <ChartFrame className="h-[280px]">
+              <PriceChart data={r.priceHistory} />
+            </ChartFrame>
             <div className="mt-4">
               <h4 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Volume
               </h4>
-              <VolumeChart data={r.priceHistory} />
+              <ChartFrame className="h-[200px]">
+                <VolumeChart data={r.priceHistory} />
+              </ChartFrame>
             </div>
           </Section>
         </div>
         <Section title="News Sentiment">
-          <SentimentChart report={r} />
+          <ChartFrame className="h-[220px]">
+            <SentimentChart report={r} />
+          </ChartFrame>
           <p className="mt-2 text-xs text-muted-foreground">
             {r.sentiment.positive} positive · {r.sentiment.neutral} neutral · {r.sentiment.negative} negative
           </p>
@@ -193,10 +199,14 @@ function ReportPage() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Section title="Financial Scale">
-          <RevenueChart report={r} />
+          <ChartFrame className="h-[200px]">
+            <RevenueChart report={r} />
+          </ChartFrame>
         </Section>
         <Section title="Competitive Landscape">
-          <CompetitorChart report={r} />
+          <ChartFrame className="h-[220px]">
+            <CompetitorChart report={r} />
+          </ChartFrame>
         </Section>
       </div>
 
