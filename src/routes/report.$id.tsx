@@ -1,5 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { ClientOnly, createFileRoute, Link } from "@tanstack/react-router";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,17 +14,15 @@ import {
 } from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
-import {
-  CompetitorChart,
-  PriceChart,
-  RevenueChart,
-  SentimentChart,
-  VolumeChart,
-} from "@/components/charts/ReportCharts";
-import { exportExcel, exportPdf, exportWord } from "@/lib/exports";
 import { formatCurrency, formatDate, formatNumber, formatPercent } from "@/lib/format";
 import { getReport, subscribe } from "@/lib/storage";
 import type { ResearchReport } from "@/lib/types";
+
+const PriceChart = lazy(() => import("@/components/charts/ReportCharts").then((m) => ({ default: m.PriceChart })));
+const VolumeChart = lazy(() => import("@/components/charts/ReportCharts").then((m) => ({ default: m.VolumeChart })));
+const SentimentChart = lazy(() => import("@/components/charts/ReportCharts").then((m) => ({ default: m.SentimentChart })));
+const RevenueChart = lazy(() => import("@/components/charts/ReportCharts").then((m) => ({ default: m.RevenueChart })));
+const CompetitorChart = lazy(() => import("@/components/charts/ReportCharts").then((m) => ({ default: m.CompetitorChart })));
 
 export const Route = createFileRoute("/report/$id")({
   ssr: false,
