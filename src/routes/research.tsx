@@ -9,6 +9,7 @@ import { generateResearchReport } from "@/lib/research.functions";
 import { saveReport } from "@/lib/storage";
 
 export const Route = createFileRoute("/research")({
+  ssr: false,
   validateSearch: z.object({ q: z.string().optional() }),
   head: () => ({
     meta: [
