@@ -10,6 +10,8 @@ export interface MarketMetrics {
   peRatio: number | null;
   high52: number | null;
   low52: number | null;
+  eps: number | null;
+  dividendYield: number | null;
   currency?: string;
 }
 
@@ -21,6 +23,18 @@ export interface CompanyOverview {
   industry: string;
   country?: string;
   exchange?: string;
+  ceo?: string;
+  employees?: number | null;
+}
+
+export interface MarketDebugInfo {
+  resolvedSymbol: string;
+  resolvedName: string;
+  providerUsed: string;
+  apiStatus: Record<string, "ok" | "missing" | "error" | "skipped">;
+  responseStatus: Record<string, string>;
+  rateLimitStatus: Record<string, string>;
+  errors: string[];
 }
 
 export interface PricePoint {
@@ -88,10 +102,14 @@ export interface ResearchReport {
   sentiment: SentimentBreakdown;
   ai: AiReport;
   warnings: string[];
+  debug?: MarketDebugInfo;
 }
 
 export interface ApiStatus {
   groq: "ok" | "missing" | "error";
   alphaVantage: "ok" | "missing" | "error";
+  yahooFinance: "ok" | "missing" | "error";
+  finnhub: "ok" | "missing" | "error";
+  polygon: "ok" | "missing" | "error";
   newsApi: "ok" | "missing" | "error";
 }
