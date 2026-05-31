@@ -301,7 +301,7 @@ export async function fetchMarketBundle(resolved: ResolvedQuery): Promise<{
         const result = await call();
         results.push(result);
         debug.providers.push(result.provider);
-        if (hasUsefulMarketData(result)) break;
+        if (hasCompleteProviderData(result)) break;
       } catch (e) {
         debug.errors.push(e instanceof Error ? e.message : String(e));
       }
@@ -675,6 +675,15 @@ function deriveMetricsFromSeries(metrics: MarketMetrics, series: PricePoint[], l
 
 function hasUsefulMarketData(result: ProviderResult): boolean {
   return Boolean(result.series?.length || result.metrics?.price || result.metrics?.marketCap || result.company?.name);
+}
+
+function hasCompleteProviderData(result: ProviderResult): boolean {
+  return Boolean(
+    result.series?.length &&
+      result.metrics?.price &&
+      (result.metrics.marketCap || result.metrics.revenue || result.metrics.peRatio) &&
+      result.company?.name,
+  );
 }
 
 function hasCoreMetrics(metrics: MarketMetrics): boolean {
