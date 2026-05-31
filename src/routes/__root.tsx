@@ -92,6 +92,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: "Oracle Analytics AI — AI Market Research Platform" },
+      { name: "description", content: "An AI-powered market research assistant for analyzing public companies, stocks, industries, and cryptocurrencies." },
+      { property: "og:description", content: "An AI-powered market research assistant for analyzing public companies, stocks, industries, and cryptocurrencies." },
+      { name: "twitter:description", content: "An AI-powered market research assistant for analyzing public companies, stocks, industries, and cryptocurrencies." },
+      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8adfb3c9-bae8-4097-b049-d95223667af3/id-preview-cab72956--98208e63-7cc9-4173-bf61-b0120d32e5fc.lovable.app-1780186488457.png" },
+      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8adfb3c9-bae8-4097-b049-d95223667af3/id-preview-cab72956--98208e63-7cc9-4173-bf61-b0120d32e5fc.lovable.app-1780186488457.png" },
     ],
     links: [
       {
