@@ -393,8 +393,37 @@ function Metric({ label, value }: { label: string; value: string }) {
       <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
         {label}
       </div>
-      <div className="mt-1 truncate text-lg font-semibold tracking-tight">{value}</div>
+      <div className="mt-1 min-h-7 break-words text-lg font-semibold tracking-tight">{value}</div>
     </div>
+  );
+}
+
+function MiniFact({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <div className="rounded-lg border border-border bg-secondary/40 p-3">
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="mt-1 break-words text-sm font-medium">{value || "Data currently unavailable"}</div>
+    </div>
+  );
+}
+
+function DebugPanel({ report }: { report: ResearchReport }) {
+  const debug = report.debug;
+  if (!debug) return null;
+  return (
+    <details className="mt-6 rounded-xl border border-dashed border-border bg-card p-4 text-xs">
+      <summary className="flex cursor-pointer items-center gap-2 font-semibold text-muted-foreground">
+        <Bug className="h-4 w-4" /> Developer data diagnostics
+      </summary>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <MiniFact label="Resolved Symbol" value={debug.resolvedSymbol} />
+        <MiniFact label="Provider Used" value={debug.providerUsed} />
+        <MiniFact label="API Status" value={Object.entries(debug.apiStatus).map(([k, v]) => `${k}: ${v}`).join(" · ")} />
+        <MiniFact label="Response Status" value={Object.entries(debug.responseStatus).map(([k, v]) => `${k}: ${v}`).join(" · ") || "Data currently unavailable"} />
+        <MiniFact label="Rate Limit Status" value={Object.entries(debug.rateLimitStatus).map(([k, v]) => `${k}: ${v}`).join(" · ") || "No active rate limit detected"} />
+        <MiniFact label="Errors" value={debug.errors.length ? debug.errors.join(" · ") : "No blocking provider errors"} />
+      </div>
+    </details>
   );
 }
 
