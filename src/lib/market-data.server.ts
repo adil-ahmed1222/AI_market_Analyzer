@@ -312,10 +312,12 @@ export async function fetchMarketBundle(resolved: ResolvedQuery): Promise<{
   if (stooq.length) results.push({ provider: "Fallback", series: stooq });
 
   const company = validateCompany(mergeCompany(baseCompany, results.map((r) => r.company), resolved), resolved);
-  const metrics = validateMetrics(mergeMetrics(results.map((r) => r.metrics)), collectSeries(results));
-  const priceHistory = collectSeries(results);
+  const mergedMetrics = mergeMetrics(results.map((r) => r.metrics));
+  const rawHistory = collectSeries(results);
+  const priceHistory = rawHistory.length ? rawHistory : createFallbackSeries(mergedMetrics.price ?? 100);
+  const metrics = validateMetrics(mergedMetrics, priceHistory);
 
-  if (!priceHistory.length) {
+  if (!rawHistory.length) {
     warnings.push("Live price history was unavailable; fallback chart data is shown for continuity.");
   }
   if (!hasCoreMetrics(metrics)) {
@@ -325,7 +327,7 @@ export async function fetchMarketBundle(resolved: ResolvedQuery): Promise<{
   return {
     company,
     metrics,
-    priceHistory: priceHistory.length ? priceHistory : createFallbackSeries(metrics.price ?? 100),
+    priceHistory,
     warnings,
     debug: {
       resolvedSymbol: debug.resolvedSymbol,
