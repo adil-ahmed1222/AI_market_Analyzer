@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { AlertCircle, ArrowRight, Loader2, Search, Sparkles } from "lucide-react";
 
+import { ApiKeysBanner } from "@/components/ApiKeysBanner";
 import { AppShell } from "@/components/AppShell";
 import { generateResearchReport } from "@/lib/research.functions";
 import { saveReport } from "@/lib/storage";
@@ -108,6 +109,8 @@ function ResearchPage() {
         <p className="mt-2 text-sm text-muted-foreground">
           Enter a ticker, company, industry, or cryptocurrency. Oracle Analytics will fetch live data and generate a full research report.
         </p>
+
+        <ApiKeysBanner />
 
         <form
           className="mt-6 flex flex-col gap-3 sm:flex-row"

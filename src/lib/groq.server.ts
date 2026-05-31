@@ -189,9 +189,12 @@ export async function generateAiReport(input: {
     }
   }
   console.error("Groq generation failed", lastError);
+  const missingKey = lastError instanceof Error && lastError.message.includes("GROQ_API_KEY missing");
   return {
     report: fallbackReport(input.query),
     modelUsed: null,
-    warning: "AI analysis is temporarily unavailable. Showing market data only.",
+    warning: missingKey
+      ? "AI analysis is unavailable — add GROQ_API_KEY to your server environment (see .env.example)."
+      : "AI analysis is temporarily unavailable. Showing market data only.",
   };
 }

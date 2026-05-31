@@ -3,9 +3,9 @@ import { z } from "zod";
 
 import {
   analyzeSentiment,
-  classifyQuery,
   fetchMarketBundle,
   fetchNews,
+  resolveQuery,
 } from "./market-data.server";
 import { generateAiReport } from "./groq.server";
 import type { ApiStatus, ResearchReport } from "./types";
@@ -29,7 +29,12 @@ export const generateResearchReport = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<ResearchReport> => {
     const warnings: string[] = [];
-    const cls = classifyQuery(data.query);
+    const cls = await resolveQuery(data.query);
+    if (cls.kind === "industry" && cls.providerSymbol === "SPY" && cls.key === data.query.trim().toLowerCase()) {
+      warnings.push(
+        `Could not resolve "${data.query}" to a stock ticker — showing S&P 500 (SPY) proxy. Try a ticker symbol (e.g. TSLA, AAPL).`,
+      );
+    }
     const id = `${cls.kind}-${cls.symbol}-${Date.now()}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
     const market = await fetchMarketBundle(cls);
     const company = market.company;
@@ -37,8 +42,14 @@ export const generateResearchReport = createServerFn({ method: "POST" })
     const priceHistory = market.priceHistory;
     warnings.push(...market.warnings);
 
-    const news = await fetchNews(cls.display);
-    if (!news.length) warnings.push("No recent news returned by news provider.");
+    const news = await fetchNews(company.name, cls.providerSymbol);
+    if (!news.length) {
+      warnings.push(
+        process.env.NEWSAPI_KEY || process.env.FINNHUB_API_KEY
+          ? "No recent news returned by news provider."
+          : "News is unavailable — add NEWSAPI_KEY or FINNHUB_API_KEY to your server environment.",
+      );
+    }
     const { items: scoredNews, breakdown: sentiment } = analyzeSentiment(news);
 
     const { report: ai, warning } = await generateAiReport({

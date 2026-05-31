@@ -14,6 +14,10 @@ const FINNHUB_BASE = "https://finnhub.io/api/v1";
 const POLYGON_BASE = "https://api.polygon.io";
 const UNAVAILABLE = "Data currently unavailable";
 
+/** Yahoo blocks quote/summary without a session crumb; chart v8 still works for OHLC + meta. */
+const YAHOO_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 type ProviderName = "Alpha Vantage" | "Yahoo Finance" | "Finnhub" | "Polygon.io" | "Fallback";
 
 export interface ResolvedQuery {
@@ -129,12 +133,24 @@ async function trackedFetch(
   init?: RequestInit,
 ): Promise<Response> {
   const headers = new Headers(init?.headers);
-  headers.set("User-Agent", "OracleAnalytics/1.0");
+  headers.set(
+    "User-Agent",
+    provider === "Yahoo Finance" ? YAHOO_UA : "OracleAnalytics/1.0",
+  );
+  if (provider === "Yahoo Finance") {
+    headers.set("Accept", "application/json,text/plain,*/*");
+  }
   const res = await fetch(url, { ...init, headers });
   mark(debug, provider, res.ok ? "ok" : "error", `HTTP ${res.status}`);
   if (!res.ok) throw new Error(`${provider} HTTP ${res.status}`);
   return res;
 }
+
+const avResponseCache = new Map<string, { expires: number; json: unknown }>();
+const AV_CACHE_TTL_MS = 20 * 60 * 1000;
+/** Free Alpha Vantage tier: 5 requests/min — serialize calls to avoid starving later symbols. */
+const AV_MIN_INTERVAL_MS = 13_000;
+let avLastRequestAt = 0;
 
 async function avFetch(debug: DebugCollector, params: Record<string, string>): Promise<any> {
   const key = process.env.ALPHA_VANTAGE_API_KEY;
@@ -156,6 +172,20 @@ async function avFetch(debug: DebugCollector, params: Record<string, string>): P
     mark(debug, "Alpha Vantage", "error", message.includes("rate") ? message : "Provider message");
     throw new Error(message);
   }
+  return json;
+}
+
+async function avFetchThrottled(debug: DebugCollector, params: Record<string, string>): Promise<any> {
+  const cacheKey = JSON.stringify(params);
+  const cached = avResponseCache.get(cacheKey);
+  if (cached && cached.expires > Date.now()) return cached.json;
+
+  const waitMs = AV_MIN_INTERVAL_MS - (Date.now() - avLastRequestAt);
+  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  avLastRequestAt = Date.now();
+
+  const json = await avFetch(debug, params);
+  avResponseCache.set(cacheKey, { expires: Date.now() + AV_CACHE_TTL_MS, json });
   return json;
 }
 
@@ -273,6 +303,63 @@ export function classifyQuery(rawQuery: string): ResolvedQuery {
   return { kind: "industry", key: lower, symbol: "SPY", providerSymbol: "SPY", display: q, benchmarkName: "S&P 500 ETF Trust" };
 }
 
+function isUnresolvedCompanyFallback(cls: ResolvedQuery, rawQuery: string): boolean {
+  return (
+    cls.kind === "industry" &&
+    cls.providerSymbol === "SPY" &&
+    cls.key === rawQuery.trim().toLowerCase()
+  );
+}
+
+async function searchAlphaSymbol(
+  keywords: string,
+  debug: DebugCollector,
+): Promise<{ symbol: string; name: string } | null> {
+  if (!process.env.ALPHA_VANTAGE_API_KEY) return null;
+  try {
+    const json = await avFetchThrottled(debug, {
+      function: "SYMBOL_SEARCH",
+      keywords: keywords.slice(0, 80),
+    });
+    const matches = json?.bestMatches;
+    if (!Array.isArray(matches) || !matches.length) return null;
+    const ranked = [...matches].sort(
+      (a: Record<string, string>, b: Record<string, string>) =>
+        Number(b["9. matchScore"] ?? 0) - Number(a["9. matchScore"] ?? 0),
+    );
+    const pick =
+      ranked.find((m) => {
+        const region = String(m["4. region"] ?? "");
+        return region.includes("United States") || region === "US";
+      }) ?? ranked[0];
+    const symbol = String(pick["1. symbol"] ?? "").trim();
+    const name = String(pick["2. name"] ?? symbol).trim();
+    if (!symbol) return null;
+    return { symbol, name };
+  } catch (e) {
+    debug.errors.push(e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
+/** Resolve company names to tickers; fixes unknown names incorrectly mapped to SPY. */
+export async function resolveQuery(rawQuery: string): Promise<ResolvedQuery> {
+  const cls = classifyQuery(rawQuery);
+  if (!isUnresolvedCompanyFallback(cls, rawQuery)) return cls;
+
+  const debug = createDebug(cls);
+  const hit = await searchAlphaSymbol(rawQuery, debug);
+  if (!hit) return cls;
+
+  return {
+    kind: "stock",
+    key: hit.symbol,
+    symbol: hit.symbol,
+    providerSymbol: hit.symbol,
+    display: hit.name,
+  };
+}
+
 export async function fetchMarketBundle(resolved: ResolvedQuery): Promise<{
   company: CompanyOverview;
   metrics: MarketMetrics;
@@ -289,9 +376,10 @@ export async function fetchMarketBundle(resolved: ResolvedQuery): Promise<{
     const crypto = await fetchCryptoBundle(resolved, debug);
     results.push(crypto);
   } else {
+    // Yahoo chart works without API keys; keyed providers fill fundamentals + news.
     const providerCalls: Array<() => Promise<ProviderResult>> = [
-      () => fetchAlphaBundle(resolved.providerSymbol, debug),
       () => fetchYahooBundle(resolved.providerSymbol, debug),
+      () => fetchAlphaBundle(resolved.providerSymbol, debug),
       () => fetchFinnhubBundle(resolved.providerSymbol, debug),
       () => fetchPolygonBundle(resolved.providerSymbol, debug),
     ];
@@ -301,7 +389,7 @@ export async function fetchMarketBundle(resolved: ResolvedQuery): Promise<{
         const result = await call();
         results.push(result);
         debug.providers.push(result.provider);
-        if (hasCompleteProviderData(result)) break;
+        // Merge every provider — early exit caused later tickers to miss Alpha Vantage data.
       } catch (e) {
         debug.errors.push(e instanceof Error ? e.message : String(e));
       }
@@ -323,6 +411,25 @@ export async function fetchMarketBundle(resolved: ResolvedQuery): Promise<{
   if (!hasCoreMetrics(metrics)) {
     warnings.push("Some market metrics are currently unavailable from providers and are labeled accordingly.");
   }
+  const hasFundamentalKeys = Boolean(
+    process.env.ALPHA_VANTAGE_API_KEY ||
+      process.env.FINNHUB_API_KEY ||
+      process.env.POLYGON_API_KEY,
+  );
+  if (
+    resolved.kind === "stock" &&
+    !hasFundamentalKeys &&
+    (metrics.marketCap == null || metrics.revenue == null || metrics.peRatio == null)
+  ) {
+    warnings.push(
+      "Market cap, revenue, P/E, EPS, and dividend require API keys — add ALPHA_VANTAGE_API_KEY, FINNHUB_API_KEY, or POLYGON_API_KEY (see .env.example).",
+    );
+  }
+  if (debug.errors.some((e) => /rate limit/i.test(e))) {
+    warnings.push(
+      "Alpha Vantage rate limit hit — wait ~1 minute between reports. Cached symbols will load faster on retry.",
+    );
+  }
 
   return {
     company,
@@ -342,110 +449,141 @@ export async function fetchMarketBundle(resolved: ResolvedQuery): Promise<{
 }
 
 async function fetchAlphaBundle(symbol: string, debug: DebugCollector): Promise<ProviderResult> {
-  const [overview, quote, series] = await Promise.allSettled([
-    avFetch(debug, { function: "OVERVIEW", symbol }),
-    avFetch(debug, { function: "GLOBAL_QUOTE", symbol }),
-    avFetch(debug, { function: "TIME_SERIES_DAILY", symbol, outputsize: "compact" }),
-  ]);
-
   const result: ProviderResult = { provider: "Alpha Vantage", metrics: {}, series: [] };
-  if (overview.status === "fulfilled" && overview.value?.Symbol) {
-    const data = overview.value;
-    result.company = {
-      name: data.Name,
-      symbol: data.Symbol,
-      description: data.Description,
-      sector: data.Sector,
-      industry: data.Industry,
-      country: data.Country,
-      exchange: data.Exchange,
-    };
-    result.metrics = {
-      ...result.metrics,
-      marketCap: num(data.MarketCapitalization),
-      revenue: num(data.RevenueTTM),
-      peRatio: num(data.PERatio),
-      high52: num(data["52WeekHigh"]),
-      low52: num(data["52WeekLow"]),
-      eps: num(data.EPS),
-      dividendYield: pct(data.DividendYield),
-      currency: data.Currency ?? "USD",
-    };
-  } else if (overview.status === "rejected") {
-    debug.errors.push(overview.reason instanceof Error ? overview.reason.message : String(overview.reason));
+  try {
+    // One call per symbol (OVERVIEW has fundamentals + 52W); Yahoo supplies live price/series.
+    const data = await avFetchThrottled(debug, { function: "OVERVIEW", symbol });
+    if (data?.Symbol) {
+      result.company = {
+        name: data.Name,
+        symbol: data.Symbol,
+        description: data.Description,
+        sector: data.Sector,
+        industry: data.Industry,
+        country: data.Country,
+        exchange: data.Exchange,
+      };
+      result.metrics = {
+        marketCap: num(data.MarketCapitalization),
+        revenue: num(data.RevenueTTM),
+        peRatio: num(data.PERatio),
+        high52: num(data["52WeekHigh"]),
+        low52: num(data["52WeekLow"]),
+        eps: num(data.EPS),
+        dividendYield: pct(data.DividendYield),
+        currency: data.Currency ?? "USD",
+      };
+    }
+  } catch (e) {
+    debug.errors.push(e instanceof Error ? e.message : String(e));
   }
 
-  if (quote.status === "fulfilled") {
-    const q = quote.value?.["Global Quote"] ?? {};
-    result.metrics = {
-      ...result.metrics,
-      price: num(q["05. price"]),
-      change: num(q["09. change"]),
-      changePercent: pct(q["10. change percent"]),
-      volume: num(q["06. volume"]),
-    };
-  } else {
-    debug.errors.push(quote.reason instanceof Error ? quote.reason.message : String(quote.reason));
-  }
-
-  if (series.status === "fulfilled") {
-    result.series = parseAlphaSeries(series.value?.["Time Series (Daily)"]);
-  } else {
-    debug.errors.push(series.reason instanceof Error ? series.reason.message : String(series.reason));
-  }
-
-  if (!hasUsefulMarketData(result)) throw new Error("Alpha Vantage returned incomplete data");
   return result;
 }
 
 async function fetchYahooBundle(symbol: string, debug: DebugCollector): Promise<ProviderResult> {
-  const chartUrl = `${YAHOO_BASE}/v8/finance/chart/${encodeURIComponent(symbol)}?range=6mo&interval=1d`;
+  const chartUrl = `${YAHOO_BASE}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1y&interval=1d`;
   const quoteUrl = `${YAHOO_BASE}/v7/finance/quote?symbols=${encodeURIComponent(symbol)}`;
   const summaryUrl = `${YAHOO_BASE}/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=assetProfile,summaryDetail,defaultKeyStatistics,financialData,price`;
-  const [chartRes, quoteRes, summaryRes] = await Promise.allSettled([
+
+  const chartRes = await Promise.allSettled([
     trackedFetch(debug, "Yahoo Finance", chartUrl).then((r) => r.json()),
+  ]);
+  const chart =
+    chartRes[0].status === "fulfilled" ? chartRes[0].value?.chart?.result?.[0] : null;
+  const chartMeta = chart?.meta;
+  if (chartRes[0].status === "rejected") {
+    debug.errors.push(
+      chartRes[0].reason instanceof Error ? chartRes[0].reason.message : String(chartRes[0].reason),
+    );
+  }
+
+  let quote: any = null;
+  let summary: any = null;
+  const [quoteRes, summaryRes] = await Promise.allSettled([
     trackedFetch(debug, "Yahoo Finance", quoteUrl).then((r) => r.json()),
     trackedFetch(debug, "Yahoo Finance", summaryUrl).then((r) => r.json()),
   ]);
-  const quote = quoteRes.status === "fulfilled" ? quoteRes.value?.quoteResponse?.result?.[0] : null;
-  const summary = summaryRes.status === "fulfilled" ? summaryRes.value?.quoteSummary?.result?.[0] : null;
-  const chart = chartRes.status === "fulfilled" ? chartRes.value?.chart?.result?.[0] : null;
-  for (const res of [chartRes, quoteRes, summaryRes]) {
-    if (res.status === "rejected") debug.errors.push(res.reason instanceof Error ? res.reason.message : String(res.reason));
+  if (quoteRes.status === "fulfilled") {
+    quote = quoteRes.value?.quoteResponse?.result?.[0] ?? null;
+  } else {
+    debug.errors.push(
+      quoteRes.reason instanceof Error ? quoteRes.reason.message : String(quoteRes.reason),
+    );
   }
+  if (summaryRes.status === "fulfilled") {
+    summary = summaryRes.value?.quoteSummary?.result?.[0] ?? null;
+  } else {
+    debug.errors.push(
+      summaryRes.reason instanceof Error ? summaryRes.reason.message : String(summaryRes.reason),
+    );
+  }
+
+  const companyName =
+    quote?.longName ??
+    quote?.shortName ??
+    chartMeta?.longName ??
+    chartMeta?.shortName ??
+    summary?.price?.longName;
+  const exchange =
+    quote?.fullExchangeName ?? quote?.exchange ?? chartMeta?.fullExchangeName ?? chartMeta?.exchangeName;
 
   const result: ProviderResult = {
     provider: "Yahoo Finance",
     company: {
-      name: quote?.longName ?? quote?.shortName ?? summary?.price?.longName,
-      symbol: quote?.symbol ?? symbol,
+      name: companyName,
+      symbol: quote?.symbol ?? chartMeta?.symbol ?? symbol,
       description: summary?.assetProfile?.longBusinessSummary,
       sector: summary?.assetProfile?.sector,
       industry: summary?.assetProfile?.industry,
       country: summary?.assetProfile?.country,
-      exchange: quote?.fullExchangeName ?? quote?.exchange,
+      exchange,
       employees: num(summary?.assetProfile?.fullTimeEmployees),
       ceo: Array.isArray(summary?.assetProfile?.companyOfficers)
-        ? summary.assetProfile.companyOfficers.find((o: any) => /ceo|chief executive/i.test(o?.title ?? ""))?.name
+        ? summary.assetProfile.companyOfficers.find((o: any) =>
+            /ceo|chief executive/i.test(o?.title ?? ""),
+          )?.name
         : undefined,
     },
     metrics: {
-      price: num(quote?.regularMarketPrice ?? summary?.price?.regularMarketPrice?.raw),
+      price: num(
+        quote?.regularMarketPrice ??
+          chartMeta?.regularMarketPrice ??
+          summary?.price?.regularMarketPrice?.raw,
+      ),
       change: num(quote?.regularMarketChange),
       changePercent: pct(quote?.regularMarketChangePercent),
       marketCap: num(quote?.marketCap ?? summary?.price?.marketCap?.raw),
-      volume: num(quote?.regularMarketVolume ?? summary?.summaryDetail?.volume?.raw),
+      volume: num(
+        quote?.regularMarketVolume ??
+          chartMeta?.regularMarketVolume ??
+          summary?.summaryDetail?.volume?.raw,
+      ),
       revenue: num(summary?.financialData?.totalRevenue?.raw),
       peRatio: num(quote?.trailingPE ?? summary?.summaryDetail?.trailingPE?.raw),
-      high52: num(quote?.fiftyTwoWeekHigh ?? summary?.summaryDetail?.fiftyTwoWeekHigh?.raw),
-      low52: num(quote?.fiftyTwoWeekLow ?? summary?.summaryDetail?.fiftyTwoWeekLow?.raw),
+      high52: num(
+        quote?.fiftyTwoWeekHigh ??
+          chartMeta?.fiftyTwoWeekHigh ??
+          summary?.summaryDetail?.fiftyTwoWeekHigh?.raw,
+      ),
+      low52: num(
+        quote?.fiftyTwoWeekLow ??
+          chartMeta?.fiftyTwoWeekLow ??
+          summary?.summaryDetail?.fiftyTwoWeekLow?.raw,
+      ),
       eps: num(quote?.epsTrailingTwelveMonths ?? summary?.defaultKeyStatistics?.trailingEps?.raw),
       dividendYield: pct(summary?.summaryDetail?.dividendYield?.raw),
-      currency: quote?.currency ?? summary?.price?.currency ?? "USD",
+      currency: quote?.currency ?? chartMeta?.currency ?? summary?.price?.currency ?? "USD",
     },
     series: parseYahooSeries(chart),
   };
+
+  if (!result.company?.description && companyName) {
+    result.company.description = `${companyName} (${symbol}) is a publicly traded security${exchange ? ` listed on ${exchange}` : ""}. Configure Alpha Vantage, Finnhub, or Polygon API keys in your server environment for full fundamental metrics and company profile data.`;
+  }
+
   if (!hasUsefulMarketData(result)) throw new Error("Yahoo Finance returned incomplete data");
+  if (chartMeta?.regularMarketPrice) mark(debug, "Yahoo Finance", "ok", "Chart v8 (quote/summary may be restricted)");
   return result;
 }
 
@@ -540,7 +678,11 @@ async function fetchPolygonBundle(symbol: string, debug: DebugCollector): Promis
 
 async function fetchCryptoBundle(resolved: ResolvedQuery, debug: DebugCollector): Promise<ProviderResult> {
   try {
-    const data = await avFetch(debug, { function: "DIGITAL_CURRENCY_DAILY", symbol: resolved.symbol, market: "USD" });
+    const data = await avFetchThrottled(debug, {
+      function: "DIGITAL_CURRENCY_DAILY",
+      symbol: resolved.symbol,
+      market: "USD",
+    });
     const series = parseAlphaSeries(data?.["Time Series (Digital Currency Daily)"], true);
     const latest = series[series.length - 1];
     const prev = series[series.length - 2];
@@ -730,32 +872,77 @@ export async function fetchStooqSeries(symbol: string): Promise<PricePoint[]> {
   }
 }
 
-export async function fetchNews(query: string): Promise<NewsItem[]> {
-  const key = process.env.NEWSAPI_KEY;
-  if (!key) return [];
+async function fetchFinnhubNews(symbol: string): Promise<NewsItem[]> {
+  const token = process.env.FINNHUB_API_KEY;
+  if (!token) return [];
   try {
-    const url = new URL("https://newsapi.org/v2/everything");
-    url.searchParams.set("q", query);
-    url.searchParams.set("language", "en");
-    url.searchParams.set("sortBy", "publishedAt");
-    url.searchParams.set("pageSize", "20");
-    const res = await fetch(url.toString(), { headers: { "X-Api-Key": key } });
+    const to = new Date().toISOString().slice(0, 10);
+    const from = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const url = `${FINNHUB_BASE}/company-news?symbol=${encodeURIComponent(symbol)}&from=${from}&to=${to}&token=${encodeURIComponent(token)}`;
+    const res = await fetch(url);
     if (!res.ok) return [];
-    const json: any = await res.json();
-    const articles = Array.isArray(json?.articles) ? json.articles : [];
-    return articles
-      .filter((a: any) => a?.title && a?.title !== "[Removed]")
+    const rows: any[] = await res.json();
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter((a) => a?.headline)
       .slice(0, 15)
-      .map((a: any) => ({
-        title: a.title,
-        description: a.description ?? "",
-        source: a.source?.name ?? "Unknown",
+      .map((a) => ({
+        title: a.headline,
+        description: a.summary ?? "",
+        source: a.source ?? "Finnhub",
         url: a.url ?? "#",
-        publishedAt: a.publishedAt ?? new Date().toISOString(),
+        publishedAt: a.datetime
+          ? new Date(a.datetime * 1000).toISOString()
+          : new Date().toISOString(),
       }));
   } catch {
     return [];
   }
+}
+
+export async function fetchNews(query: string, symbol?: string): Promise<NewsItem[]> {
+  const key = process.env.NEWSAPI_KEY;
+  const searchTerms = [
+    symbol && query ? `${query} OR ${symbol} stock` : null,
+    symbol ? `${symbol} stock` : null,
+    query,
+  ].filter(Boolean) as string[];
+
+  if (key) {
+    for (const q of searchTerms) {
+      try {
+        const url = new URL("https://newsapi.org/v2/everything");
+        url.searchParams.set("q", q);
+        url.searchParams.set("language", "en");
+        url.searchParams.set("sortBy", "publishedAt");
+        url.searchParams.set("pageSize", "20");
+        const res = await fetch(url.toString(), { headers: { "X-Api-Key": key } });
+        if (!res.ok) continue;
+        const json: any = await res.json();
+        const articles = Array.isArray(json?.articles) ? json.articles : [];
+        const items = articles
+          .filter((a: any) => a?.title && a?.title !== "[Removed]")
+          .slice(0, 15)
+          .map((a: any) => ({
+            title: a.title,
+            description: a.description ?? "",
+            source: a.source?.name ?? "Unknown",
+            url: a.url ?? "#",
+            publishedAt: a.publishedAt ?? new Date().toISOString(),
+          }));
+        if (items.length) return items;
+      } catch {
+        /* try next query */
+      }
+    }
+  }
+
+  if (symbol) {
+    const finnhubNews = await fetchFinnhubNews(symbol);
+    if (finnhubNews.length) return finnhubNews;
+  }
+
+  return [];
 }
 
 const POSITIVE_WORDS = [
