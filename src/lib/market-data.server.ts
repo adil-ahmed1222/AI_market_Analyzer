@@ -85,7 +85,13 @@ const pct = (v: unknown): number | null => {
   return Math.abs(n) <= 1 ? n * 100 : n;
 };
 
-const debugKey = (provider: ProviderName) => provider.toLowerCase().replace(/[^a-z0-9]/g, "");
+const debugKey = (provider: ProviderName) => {
+  if (provider === "Alpha Vantage") return "alphaVantage";
+  if (provider === "Yahoo Finance") return "yahooFinance";
+  if (provider === "Finnhub") return "finnhub";
+  if (provider === "Polygon.io") return "polygon";
+  return "fallback";
+};
 
 function createDebug(resolved: ResolvedQuery): DebugCollector {
   return {
@@ -122,7 +128,9 @@ async function trackedFetch(
   url: string,
   init?: RequestInit,
 ): Promise<Response> {
-  const res = await fetch(url, { ...init, headers: { "User-Agent": "OracleAnalytics/1.0", ...(init?.headers ?? {}) } });
+  const headers = new Headers(init?.headers);
+  headers.set("User-Agent", "OracleAnalytics/1.0");
+  const res = await fetch(url, { ...init, headers });
   mark(debug, provider, res.ok ? "ok" : "error", `HTTP ${res.status}`);
   if (!res.ok) throw new Error(`${provider} HTTP ${res.status}`);
   return res;

@@ -293,7 +293,7 @@ function ReportPage() {
         </Section>
       </div>
 
-      <Section title={`Investment Recommendation — ${r.ai.recommendation.stance}`}>
+      <Section title={`Investment Insights — ${r.ai.recommendation.stance}`}>
         <p className="text-sm leading-relaxed text-foreground/90">{r.ai.recommendation.rationale}</p>
         <p className="mt-2 text-xs text-muted-foreground">
           Horizon: {r.ai.recommendation.targetHorizon}
