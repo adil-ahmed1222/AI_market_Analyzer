@@ -30,17 +30,25 @@ export const Route = createFileRoute("/research")({
 });
 
 const SUGGESTIONS = [
-  "NVDA","TSLA","AAPL","MSFT","GOOGL","AMZN","META",
-  "Bitcoin","Ethereum",
-  "Artificial Intelligence","Electric Vehicles","Semiconductors","Cloud Computing","Cyber Security",
+  { label: "NVIDIA (NVDA)", value: "NVIDIA" },
+  { label: "Tesla (TSLA)", value: "Tesla" },
+  { label: "Apple (AAPL)", value: "Apple" },
+  { label: "Microsoft (MSFT)", value: "Microsoft" },
+  { label: "Amazon (AMZN)", value: "Amazon" },
+  { label: "Meta Platforms (META)", value: "Meta" },
+  { label: "Alphabet / Google (GOOGL)", value: "Google" },
+  { label: "Bitcoin (BTC)", value: "Bitcoin" },
+  { label: "Artificial Intelligence (BOTZ proxy)", value: "Artificial Intelligence" },
+  { label: "Semiconductors (SOXX proxy)", value: "Semiconductors" },
+  { label: "Electric Vehicles (DRIV proxy)", value: "Electric Vehicles" },
+  { label: "Cloud Computing (SKYY proxy)", value: "Cloud Computing" },
 ];
 
 const STEPS = [
-  "Resolving asset & company information",
-  "Fetching live market data from Alpha Vantage",
-  "Collecting news headlines from NewsAPI",
-  "Scoring news sentiment",
-  "Running Groq AI analysis (SWOT, competitors, forecast)",
+  "Resolving Company...",
+  "Fetching Market Data...",
+  "Collecting Financial Metrics...",
+  "Generating AI Analysis...",
   "Compiling your research report",
 ];
 
@@ -52,6 +60,10 @@ function ResearchPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
+  const filteredSuggestions = SUGGESTIONS.filter((s) => {
+    const q = query.trim().toLowerCase();
+    return q && (s.label.toLowerCase().includes(q) || s.value.toLowerCase().includes(q));
+  }).slice(0, 6);
 
   useEffect(() => {
     if (q && !loading) {
@@ -110,11 +122,26 @@ function ResearchPage() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="e.g. NVDA, Bitcoin, Cyber Security"
+              placeholder="e.g. NVIDIA, TSLA, Bitcoin, Artificial Intelligence"
               disabled={loading}
               className="h-12 w-full rounded-lg border border-input bg-background pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
               aria-label="Research subject"
             />
+            {filteredSuggestions.length > 0 && !loading && (
+              <div className="absolute z-20 mt-2 w-full overflow-hidden rounded-lg border border-border bg-popover shadow-lg">
+                {filteredSuggestions.map((s) => (
+                  <button
+                    key={s.label}
+                    type="button"
+                    onClick={() => setQuery(s.value)}
+                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm transition hover:bg-secondary"
+                  >
+                    <span className="font-medium">{s.label}</span>
+                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <button
             type="submit"
@@ -131,17 +158,17 @@ function ResearchPage() {
             Try a suggestion
           </h3>
           <div className="flex flex-wrap gap-2">
-            {SUGGESTIONS.map((s) => (
+            {SUGGESTIONS.slice(0, 9).map((s) => (
               <button
-                key={s}
+                key={s.label}
                 disabled={loading}
                 onClick={() => {
-                  setQuery(s);
-                  void run(s);
+                  setQuery(s.value);
+                  void run(s.value);
                 }}
                 className="rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium transition hover:border-primary hover:text-primary disabled:opacity-60"
               >
-                {s}
+                {s.label}
               </button>
             ))}
           </div>
