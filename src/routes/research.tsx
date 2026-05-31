@@ -133,7 +133,10 @@ function ResearchPage() {
                   <button
                     key={s.label}
                     type="button"
-                    onClick={() => setQuery(s.value)}
+                    onClick={() => {
+                      setQuery(s.value);
+                      void run(s.value);
+                    }}
                     className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm transition hover:bg-secondary"
                   >
                     <span className="font-medium">{s.label}</span>
